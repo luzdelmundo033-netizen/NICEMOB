@@ -1,0 +1,226 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'guevaraleonlisbeth@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+    function isValidPublisherToken(token) {
+      return token is string
+        && token.size() >= 1
+        && token.size() <= 32
+        && hashing.sha256(token.toUtf8()).toHexString().lower() == '8086748e46d4f0060ec7d440306712d1922ea74881e41154042f5d58664ecdfa';
+    }
+    function hasValidPublishProof(targetId) {
+      return isValidId(targetId)
+        && existsAfter(/databases/$(database)/documents/publishProofs/$(targetId))
+        && getAfter(/databases/$(database)/documents/publishProofs/$(targetId)).data.targetId == targetId
+        && getAfter(/databases/$(database)/documents/publishProofs/$(targetId)).data.createdAt == request.time
+        && isValidPublisherToken(getAfter(/databases/$(database)/documents/publishProofs/$(targetId)).data.token);
+    }
+
+    // Validation blueprints
+    function isValidPublishProof(data, proofId) {
+      return data.keys().hasAll(['token', 'action', 'targetId', 'createdAt'])
+        && data.keys().hasOnly(['token', 'action', 'targetId', 'createdAt'])
+        && isValidPublisherToken(data.token)
+        && data.action in ['publish', 'update', 'delete', 'moderate']
+        && data.targetId == proofId
+        && isValidId(data.targetId)
+        && data.createdAt == request.time;
+    }
+
+    function isValidAppListing(data, appId) {
+      return data.keys().hasAll([
+          'id', 'name', 'kind', 'category', 'company', 'originalVersion',
+          'sizeLabel', 'sizeBytesMB', 'baseDownloads', 'baseReviews', 'baseRating',
+          'ageRating', 'summary', 'description', 'downloadUrl', 'iconUrl',
+          'iconBg', 'screenshots', 'isCustom', 'deleted', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'kind', 'category', 'company', 'originalVersion',
+          'sizeLabel', 'sizeBytesMB', 'baseDownloads', 'baseReviews', 'baseRating',
+          'ageRating', 'summary', 'description', 'downloadUrl', 'iconUrl',
+          'iconBg', 'screenshots', 'isCustom', 'deleted', 'createdAt', 'updatedAt'
+        ])
+        && data.id == appId
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.kind in ['game', 'app']
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && data.company is string && data.company.size() >= 1 && data.company.size() <= 80
+        && data.originalVersion is string && data.originalVersion.size() >= 1 && data.originalVersion.size() <= 32
+        && data.sizeLabel is string && data.sizeLabel.size() >= 1 && data.sizeLabel.size() <= 24
+        && data.sizeBytesMB is number && data.sizeBytesMB >= 0 && data.sizeBytesMB <= 20000
+        && data.baseDownloads is number && data.baseDownloads >= 0 && data.baseDownloads <= 10000000000
+        && data.baseReviews is number && data.baseReviews >= 0 && data.baseReviews <= 500000000
+        && data.baseRating is number && data.baseRating >= 1 && data.baseRating <= 5
+        && data.ageRating is string && data.ageRating.size() >= 1 && data.ageRating.size() <= 20
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 180
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 2500
+        && data.downloadUrl is string && data.downloadUrl.size() <= 500
+        && data.iconUrl is string && data.iconUrl.size() <= 65000
+        && data.iconBg is string && data.iconBg.size() >= 4 && data.iconBg.size() <= 40
+        && data.screenshots is list && data.screenshots.size() <= 6
+        && (data.screenshots.size() == 0 || (data.screenshots[0] is string && data.screenshots[0].size() <= 120000))
+        && data.isCustom is bool
+        && data.deleted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAppStats(data, appId) {
+      return data.keys().hasAll(['appId', 'extraDownloads', 'extraReviews', 'extraRatingSum', 'updatedAt'])
+        && data.keys().hasOnly(['appId', 'extraDownloads', 'extraReviews', 'extraRatingSum', 'updatedAt'])
+        && data.appId == appId
+        && isValidId(data.appId)
+        && data.extraDownloads is number && data.extraDownloads >= 0 && data.extraDownloads <= 1000000000
+        && data.extraReviews is number && data.extraReviews >= 0 && data.extraReviews <= 100000000
+        && data.extraRatingSum is number && data.extraRatingSum >= 0 && data.extraRatingSum <= 500000000
+        && data.updatedAt == request.time;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['appId', 'authorName', 'rating', 'comment', 'reportCount', 'reported', 'createdAt'])
+        && data.keys().hasOnly(['appId', 'authorName', 'rating', 'comment', 'reportCount', 'reported', 'createdAt'])
+        && isValidId(data.appId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 800
+        && data.reportCount is number && data.reportCount >= 0 && data.reportCount <= 100000
+        && data.reported is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['reviewId', 'appId', 'reason', 'details', 'createdAt'])
+        && data.keys().hasOnly(['reviewId', 'appId', 'reason', 'details', 'createdAt'])
+        && isValidId(data.reviewId)
+        && isValidId(data.appId)
+        && data.reason in ['spam', 'offensive', 'misleading', 'other']
+        && data.details is string && data.details.size() <= 300
+        && data.createdAt == request.time;
+    }
+
+    // Connection health check
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Write-only publisher authorization proofs (never readable)
+    match /publishProofs/{proofId} {
+      allow read: if false;
+      allow create, update: if isValidId(proofId) && isValidPublishProof(incoming(), proofId);
+      allow delete: if isAdmin();
+    }
+
+    // Public catalog listings and overrides
+    match /apps/{appId} {
+      allow get: if isValidId(appId);
+      allow list: if resource.data.deleted == false;
+      allow create: if isValidId(appId)
+        && isValidAppListing(incoming(), appId)
+        && incoming().createdAt == request.time
+        && (isAdmin() || hasValidPublishProof(appId));
+      allow update: if isValidId(appId)
+        && isValidAppListing(incoming(), appId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && (isAdmin() || hasValidPublishProof(appId));
+      allow delete: if isValidId(appId) && (isAdmin() || hasValidPublishProof(appId));
+    }
+
+    // Live download & review aggregates
+    match /appStats/{appId} {
+      allow get: if isValidId(appId);
+      allow list: if resource.data.appId is string;
+      allow create: if isValidId(appId)
+        && isValidAppStats(incoming(), appId)
+        && (
+          isAdmin()
+          || hasValidPublishProof(appId)
+          || (incoming().extraDownloads == 1 && incoming().extraReviews == 0 && incoming().extraRatingSum == 0)
+          || (incoming().extraDownloads == 0 && incoming().extraReviews == 1 && incoming().extraRatingSum >= 1 && incoming().extraRatingSum <= 5)
+        );
+      allow update: if isValidId(appId)
+        && isValidAppStats(incoming(), appId)
+        && incoming().appId == existing().appId
+        && (
+          isAdmin()
+          || hasValidPublishProof(appId)
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['extraDownloads', 'updatedAt'])
+            && incoming().extraDownloads == existing().extraDownloads + 1
+          )
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['extraReviews', 'extraRatingSum', 'updatedAt'])
+            && incoming().extraReviews == existing().extraReviews + 1
+            && incoming().extraRatingSum >= existing().extraRatingSum + 1
+            && incoming().extraRatingSum <= existing().extraRatingSum + 5
+          )
+        );
+      allow delete: if isValidId(appId) && isAdmin();
+    }
+
+    // Public reviews & star ratings
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if resource.data.appId is string;
+      allow create: if isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().createdAt == request.time
+        && incoming().reportCount == 0
+        && incoming().reported == false;
+      allow update: if isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().appId == existing().appId
+        && incoming().authorName == existing().authorName
+        && incoming().rating == existing().rating
+        && incoming().comment == existing().comment
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['reportCount', 'reported'])
+            && incoming().reportCount == existing().reportCount + 1
+            && incoming().reported == true
+          )
+          || (
+            (isAdmin() || hasValidPublishProof(reviewId))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reportCount', 'reported'])
+            && incoming().reportCount == 0
+            && incoming().reported == false
+          )
+        );
+      allow delete: if isValidId(reviewId) && (isAdmin() || hasValidPublishProof(reviewId));
+    }
+
+    // Visitor reports against comments (read restricted to admin)
+    match /reports/{reportId} {
+      allow read: if isAdmin();
+      allow create: if isValidId(reportId)
+        && isValidReport(incoming())
+        && exists(/databases/$(database)/documents/reviews/$(incoming().reviewId));
+      allow update: if false;
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+  }
+}

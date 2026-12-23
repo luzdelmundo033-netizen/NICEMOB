@@ -1,0 +1,6 @@
+{
+  "name": "NICEMOB",
+  "description": "Tienda de aplicaciones y juegos en blanco y azul con modo lectura para visitantes, ranking del Top 100 al 1, galería de capturas, reseñas con estrellas, reportes y publicación protegida por contraseña.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
